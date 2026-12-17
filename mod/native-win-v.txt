@@ -1,0 +1,2 @@
+# Windows clipboard history on Win+V, without changing WinRust binaries.
+startup NativeWinV = "%LOCALAPPDATA%\WinRust\NativeWinV\NativeWinV.exe"
