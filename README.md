@@ -16,7 +16,15 @@ A native C helper uses a Windows low-level keyboard hook for this one shortcut w
 
 `NativeWinV.exe --show` requests the panel once without binding a key. `--stop` stops the background copy. If the one-shot call works but the hotkey does not, check conflicting shortcut managers, privilege levels and the WinRust version.
 
-## Install
+## Install — choose one method
+
+### Single-file mod (online, optional)
+
+Save [native-win-v.txt](https://raw.githubusercontent.com/mirsup/WinRust-Native-Clipboard/main/store/native-win-v.txt) in `%APPDATA%\WinRust\mods\`, then sign out and back in. Do not overwrite an existing mod. This is a proposed catalog entry, not an official WinRust endorsement.
+
+The [PowerShell command](store/bootstrap.ps1) asks before downloading the unsigned **NativeWinV.exe v1.0.0** from GitHub Releases. No is the default. It checks a pinned SHA-256 before installing and before each launch. A matching cached EXE runs offline; an unexpected file is neither run nor replaced. No automatic upgrades. To remove it, delete the mod, stop the helper (`--stop`) and remove `%LOCALAPPDATA%\WinRust\NativeWinV\NativeWinV.exe` if installed this way. Pinning protects against changed assets, not a malicious mod or publisher.
+
+### Offline mod bundled in the ZIP
 
 1. Download **`WinRust-Native-Clipboard-windows-x64.zip`** and `SHA256SUMS.txt` from [Releases](https://github.com/mirsup/WinRust-Native-Clipboard/releases/latest). Compare `Get-FileHash .\WinRust-Native-Clipboard-windows-x64.zip` with the SHA-256 listed for that ZIP. Do not use GitHub's *Source code* archive for installation.
 2. Extract the ZIP, review the scripts, and run `./install.ps1` from PowerShell in the extracted folder as your normal Windows user. No administrator access or online installer is required. The EXE is not code-signed.
