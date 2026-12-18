@@ -1,73 +1,70 @@
-# Exercise the exact store command in Windows PowerShell, replacing the two
-# dialogs and process launch. By default the network is mocked as well.
+# Test the generated UTF-8 startup line, without ever requesting UAC or touching real tasks.
 [CmdletBinding()]
 param([switch]$LiveDownload)
 $ErrorActionPreference = 'Stop'
-& (Join-Path $PSScriptRoot 'store-mod.ps1')
 $root = Split-Path -Parent $PSScriptRoot
-$entry = @(Get-Content -LiteralPath (Join-Path $root 'store\native-win-v.txt') | Where-Object { $_ -and !$_.StartsWith('#') })
-if ($entry.Count -ne 1 -or $entry[0] -notmatch '^startup NativeWinV = "([^"\r\n]+)" (.+)$') { throw 'Unexpected mod format' }
-$ps = [Environment]::ExpandEnvironmentVariables($Matches[1])
-$parameters = $Matches[2]
-if ($ps -ne "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe") { throw 'Wrong PowerShell path' }
-$hash = 'ed45523a6f52d006f7af712a5be6a6bb2fb36ef01d90e6ed2c560a42f5dd51e6'
-if (!$parameters.Contains($hash) -or !$parameters.Contains('https://github.com/mirsup/WinRust-Native-Clipboard/releases/download/v1.0.0/NativeWinV.exe')) { throw 'Wrong pin' }
-$box = Join-Path ([IO.Path]::GetTempPath()) ('WinRust Store test ' + [guid]::NewGuid())
-$dir = Join-Path $box 'WinRust\NativeWinV'
-$exe = Join-Path $dir 'NativeWinV.exe'
+$dist = Join-Path $root 'dist'
+$dir = if ($LiveDownload) { Join-Path $root 'store' } else { $dist }
+$lines = @(Get-Content -LiteralPath (Join-Path $dir 'native-win-v.txt') -Encoding UTF8 | Where-Object { $_ -and !$_.StartsWith('#') })
+if ($lines.Count -ne 1 -or $lines[0] -notmatch '^startup NativeWinV = "([^"]+)" -NoLogo -NoProfile -NonInteractive -Command "([^"%]+)"$') { throw 'Bad startup line' }
+$code = $Matches[2]
+$null = [scriptblock]::Create($code)
+$box = Join-Path ([IO.Path]::GetTempPath()) ('WinRust bootstrap test ' + [guid]::NewGuid())
 $null = [IO.Directory]::CreateDirectory($box)
-$payload = Join-Path $box 'fixture.bin'
-[IO.File]::WriteAllText($payload, 'harmless test file')
-if (!$LiveDownload) {
-    $fixtureHash = (Get-FileHash -LiteralPath $payload -Algorithm SHA256).Hash
-    $parameters = $parameters.Replace($hash, $fixtureHash)
-}
-# Match exactly, so no UI, network call or helper process slips into offline CI.
-function ReplaceOnce($text, $pattern, $replacement) {
+function ReplaceOnce($text,$pattern,$replacement) {
     $rx = [regex]$pattern
-    if ($rx.Matches($text).Count -ne 1) { throw "Unexpected command: $pattern" }
-    return $rx.Replace($text, [System.Text.RegularExpressions.MatchEvaluator]{param($m) $replacement})
+    if ($rx.Matches($text).Count -ne 1) { throw "Expected exactly one: $pattern" }
+    return $rx.Replace($text,[System.Text.RegularExpressions.MatchEvaluator]{param($m) $replacement})
 }
-$parameters = ReplaceOnce $parameters 'function ConfirmDownload \{ [^{}]+ \};' 'function ConfirmDownload { Write-Output $true };'
-$parameters = ReplaceOnce $parameters 'function ReportError\(\$reason\) \{ [^{}]+ \};' 'function ReportError($reason) { Write-Host $reason };'
-$parameters = ReplaceOnce $parameters 'Start-Process -FilePath \$exe -WorkingDirectory \$dir;' 'Write-Host LAUNCH;'
-if (!$LiveDownload) {
-    $parameters = ReplaceOnce $parameters 'Invoke-WebRequest [^;]+;' 'Write-Host FETCH; [IO.File]::Copy((Join-Path $env:LOCALAPPDATA ''fixture.bin''),$tmp);'
-}
-function Check($name, $command, $expectedExit, $wantLaunch, $wantFetch) {
-    $pi = [Diagnostics.ProcessStartInfo]::new($ps, $command)
-    $pi.UseShellExecute = $false
-    $pi.EnvironmentVariables['LOCALAPPDATA'] = $box
-    $pi.WorkingDirectory = $box
-    $pi.RedirectStandardOutput = $true
-    $pi.RedirectStandardError = $true
-    $p = [Diagnostics.Process]::Start($pi)
-    $stdout = $p.StandardOutput.ReadToEndAsync()
-    $stderr = $p.StandardError.ReadToEndAsync()
-    if (!$p.WaitForExit(65000)) { $p.Kill(); throw "$name timed out" }
-    $output = $stdout.Result
-    if ($p.ExitCode -ne $expectedExit -or (($output -match 'LAUNCH') -ne $wantLaunch) -or
-        (($output -match 'FETCH') -ne $wantFetch) -or $stderr.Result -or ($expectedExit -and $output -notmatch 'SHA-256')) {
-        throw "Failed $name ($($p.ExitCode)): $output $($stderr.Result)"
-    }
-    if (Test-Path -LiteralPath $dir) {
-        if (@(Get-ChildItem -LiteralPath $dir -Force | Where-Object { $_.Name -ne 'NativeWinV.exe' }).Count) { throw "Stray temporary file: $name" }
-    }
-    Write-Host "PASS $name"
+function Check($case,$command,$expect,$reject) {
+    $script = [scriptblock]::Create($command)
+    $trace = [Collections.Generic.List[string]]::new()
+    $failed = $false
+    try { & $script } catch { if (!$reject -or ($_.Exception.Message -notmatch 'SHA-256 mismatch' -and $_.Exception.NativeErrorCode -ne 1223)) { throw }; $failed = $true }
+    if ($failed -ne $reject -or ($trace -join ',') -ne $expect) { throw "Unexpected result: $case ($trace)" }
+    if (Get-ChildItem -LiteralPath $box -Filter '*Setup.exe') { throw 'Temporary file not deleted' }
+    Write-Host "PASS: $case"
 }
 try {
-    $decline = $parameters.Replace('Write-Output $true', 'Write-Output $false')
-    Check 'decline before download' $decline 0 $false $false
-    if (Test-Path -LiteralPath $exe) { throw 'Declining installed an EXE' }
-    if (!$LiveDownload) {
-        Check 'bad download' ($parameters.Replace($fixtureHash, ('0' * 64))) 1 $false $true
-        if (Test-Path -LiteralPath $exe) { throw 'Failed verification published the file' }
+    $setup = Join-Path $dist 'NativeWinVSetup.exe'
+    $helper = Join-Path $dist 'NativeWinV.exe'
+    $hash = (Get-FileHash -LiteralPath $helper).Hash.ToLowerInvariant()
+    $setupHash = (Get-FileHash -LiteralPath $setup).Hash.ToLowerInvariant()
+    $probe = [Diagnostics.Process]::Start($setup, "--check $hash")
+    if (!$probe.WaitForExit(7000) -or $probe.ExitCode -ne 0) { throw 'Embedded helper differs from the release helper' }
+    if (!$LiveDownload -and (!$code.Contains($hash) -or !$code.Contains($setupHash))) { throw 'Wrong release pins' }
+    if ($code -notmatch 'https://github.com/mirsup/WinRust-Native-Clipboard/releases/download/v[0-9.]+/NativeWinVSetup.exe' -or !$code.Contains('-Verb RunAs') -or !$code.Contains('UAC')) { throw 'Missing user consent or repository pin' }
+    $code = ReplaceOnce $code 'function Ask \{ .*? \}; function Report' 'function Ask { $trace.Add(''ask''); return $true }; function Report'
+    $code = ReplaceOnce $code 'function Report\(\$reason\) \{ .*? \}; function Install' 'function Report($reason) { throw $reason }; function Install'
+    $code = ReplaceOnce $code 'function StartListener \{ .*? \}; try \{ if \(!\[IO.File\]' 'function StartListener { $trace.Add(''start'') }; try { if (![IO.File]'
+    $code = ReplaceOnce $code 'Start-Process -FilePath \$tmp -Verb RunAs [^;]+;' 'SimulateUac;'
+    $code = ReplaceOnce $code '\$exe = Join-Path [^;]+;' '$exe = $target;'
+    $code = $code.Replace('[IO.Path]::GetTempPath()', '$box')
+    if ($code -match 'Start-Process|Schedule.Service|MessageBox|exit [02]') {throw 'Unsafe test substitution'}
+    $code = $code.Replace('exit 1','throw')
+    $target = Join-Path $box 'test.bin'
+    if ($LiveDownload) {
+        $code = $code.Replace('Invoke-WebRequest ', '$trace.Add(''fetch''); Invoke-WebRequest ')
+    } else {
+        $code = ReplaceOnce $code 'Invoke-WebRequest [^;]+;' '$trace.Add(''fetch''); [IO.File]::Copy($setup,$tmp);'
     }
-    Check 'verified download' $parameters 0 $true (!$LiveDownload)
-    if ($LiveDownload -and (Get-FileHash -LiteralPath $exe).Hash -ne $hash) { throw 'Unexpected download' }
-    $offline = $parameters.Replace('Invoke-WebRequest ', 'throw ''Network requested''; Invoke-WebRequest ')
-    Check 'verified cache, offline' $offline 0 $true $false
-    [IO.File]::WriteAllText($exe, 'modified')
-    Check 'bad cache, no overwrite' $offline 1 $false $false
-    if ([IO.File]::ReadAllText($exe) -cne 'modified') { throw 'Changed EXE overwritten' }
+    function SimulateUac {
+        $trace.Add('uac')
+        if ($allow) { [IO.File]::Copy($helper,$target) }
+        return [pscustomobject]@{ExitCode=[int](!$allow)}
+    }
+    $allow = $false
+    Check 'decline: no network' ($code.Replace('return $true','return $false')) 'ask' $false
+    if ($LiveDownload) {
+        Check 'real GitHub download and pinned installer digest; no execution' $code 'ask,fetch,uac' $false
+    } else {
+        Check 'corrupted installer blocked before UAC' ($code.Replace($setupHash,('0'*64))) 'ask,fetch' $true
+        Check 'setup cancelled' $code 'ask,fetch,uac' $false
+        Check 'UAC denied' ($code.Replace('SimulateUac;', 'throw [ComponentModel.Win32Exception]::new(1223);')) 'ask,fetch' $true
+        $allow = $true
+        Check 'first install' $code 'ask,fetch,uac,start' $false
+        Check 'next login: no download or UAC' $code 'start' $false
+        [IO.File]::WriteAllText($target, 'changed')
+        Check 'modified helper blocked' $code '' $true
+    }
 } finally { Remove-Item -LiteralPath $box -Recurse -Force }

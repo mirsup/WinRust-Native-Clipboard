@@ -1,50 +1,37 @@
 # Native Clipboard · WinRust
 
-[Русский](README.ru.md) · [Latest release](https://github.com/mirsup/WinRust-Native-Clipboard/releases/latest) · [Issues](https://github.com/mirsup/WinRust-Native-Clipboard/issues)
+[Русский](README.ru.md) · [Download native-win-v.txt](https://github.com/mirsup/WinRust-Native-Clipboard/releases/latest/download/native-win-v.txt) · [Issues](https://github.com/mirsup/WinRust-Native-Clipboard/issues)
 
-Press **Win + V** to open Windows clipboard history instead of WinRust's text menu. Windows itself handles history, images, pinned items and paste. The helper never opens, reads, clears, saves or uploads your clipboard.
+Open the Windows clipboard history panel with **Win + V** instead of WinRust’s text menu. Windows handles images, pinned items and paste.
 
-**Tested:** Windows 11 x64 with WinRust 0.8.4. **Windows 10 version 1809+ x64 is expected to work but has not been tested.** Microsoft introduced [CoreInputView.TryShow](https://learn.microsoft.com/uwp/api/windows.ui.viewmanagement.core.coreinputview.tryshow) in 1809. API availability alone does not guarantee that the panel works without Explorer.
+**Required:** Windows Settings → System → Clipboard → turn **Clipboard history** on. WinRust topbar must be running.
 
-### Before you start
+## Install one file
 
-Enable **Settings → System → Clipboard → Clipboard history**. Run WinRust topbar. Press Win + V, select an item and verify that it pastes into the original window. Test again after 30 seconds. Other shortcuts, including Ctrl + V, are not remapped.
+1. Save **[native-win-v.txt](https://github.com/mirsup/WinRust-Native-Clipboard/releases/latest/download/native-win-v.txt)** to `%APPDATA%\WinRust\mods\`. Keep the `.txt` extension. No ZIP, terminal commands or manual hash entry.
+2. Sign out and back in. WinRust runs the startup line when `rs-launcher` starts, not when you copy a file. Installing through the store would run it immediately.
+3. Review the download prompt. Choose **Yes** and approve Windows UAC for `NativeWinVSetup.exe` using your own account. The unsigned **Win + V listener runs as administrator** so it can also work with elevated windows such as WinRust Start. Declining cancels installation.
 
-### What runs
+Windows 11 x64 with WinRust 0.8.4: native hotkey behavior tested. Windows 10 x64 1809+ is expected to work based on the [API](https://learn.microsoft.com/uwp/api/windows.ui.viewmanagement.core.coreinputview.tryshow), but has not been tested. Requires Windows PowerShell 5.1, .NET Framework 4.x and an administrator account with UAC enabled. No guarantee while a remote client captures input or on the UAC secure desktop.
 
-A native C helper uses a Windows low-level keyboard hook for this one shortcut when the WinRust `topbar` window exists. It forwards unrelated input without storing it. It re-arms the handler on a Windows-key press because topbar refreshes its own shortcut handler. A separate thread asks Windows to show `CoreInputViewKind.Clipboard` (5). It does not disable WinRust's own clipboard listener.
+## What gets installed
 
-`NativeWinV.exe --show` requests the panel once without binding a key. `--stop` stops the background copy. If the one-shot call works but the hotkey does not, check conflicting shortcut managers, privilege levels and the WinRust version.
+The [mod command](store/bootstrap.ps1) downloads one version-specific [installer](src/HotkeySetup.cs) from GitHub Releases and checks its pinned SHA-256 **before** requesting elevation. It contains the helper, not a second download. Only the current account is configured. The installer stores the executable under a protected Program Files directory and creates visible, on-demand Task Scheduler entries. No SYSTEM account, saved password, hidden login trigger or changes to WinRust binaries.
 
-## Install — choose one method
+WinRust requests the task on each login. The mod checks the installed helper against its second pinned digest first. A valid installation needs no more downloads or UAC prompts. A mismatched file is not replaced or started. Trust the mod source as well as the hash: this is third-party code, not an official WinRust component.
 
-### Single-file mod (online, optional)
+The Win+V listener uses a low-level keyboard hook while running. It passes other keys through without logging them and asks Windows for `CoreInputViewKind.Clipboard`. It never opens, reads or stores clipboard contents. It does not disable WinRust’s own history collection.
 
-Save [native-win-v.txt](https://raw.githubusercontent.com/mirsup/WinRust-Native-Clipboard/main/store/native-win-v.txt) in `%APPDATA%\WinRust\mods\`, then sign out and back in. Do not overwrite an existing mod. This is a proposed catalog entry, not an official WinRust endorsement.
+## Remove or upgrade
 
-The [PowerShell command](store/bootstrap.ps1) asks before downloading the unsigned **NativeWinV.exe v1.0.0** from GitHub Releases. No is the default. It checks a pinned SHA-256 before installing and before each launch. A matching cached EXE runs offline; an unexpected file is neither run nor replaced. No automatic upgrades. To remove it, delete the mod, stop the helper (`--stop`) and remove `%LOCALAPPDATA%\WinRust\NativeWinV\NativeWinV.exe` if installed this way. Pinning protects against changed assets, not a malicious mod or publisher.
+Delete the `.txt` to prevent future starts. To stop the helper and remove its tasks and program files, right-click **[NativeWinVSetup.exe](https://github.com/mirsup/WinRust-Native-Clipboard/releases/latest/download/NativeWinVSetup.exe)** from your installed release, choose **Run as administrator** and confirm removal. Remove previous versions before upgrading. For the old v1.1.0 elevated installation, use that ZIP’s `./elevated.ps1 -Remove` first. Do not mix startup methods.
 
-### Offline mod bundled in the ZIP
+<details><summary>Offline package and build instructions</summary>
 
-1. Download **`WinRust-Native-Clipboard-windows-x64.zip`** and `SHA256SUMS.txt` from [Releases](https://github.com/mirsup/WinRust-Native-Clipboard/releases/latest). Compare `Get-FileHash .\WinRust-Native-Clipboard-windows-x64.zip` with the SHA-256 listed for that ZIP. Do not use GitHub's *Source code* archive for installation.
-2. Extract the ZIP, review the scripts, and run `./install.ps1` from PowerShell in the extracted folder as your normal Windows user. No administrator access or online installer is required. The EXE is not code-signed.
-3. The script copies `NativeWinV.exe` to `%LOCALAPPDATA%\WinRust\NativeWinV\`, installs the [startup mod](mod/native-win-v.txt) at `%APPDATA%\WinRust\mods\native-win-v.txt` and starts the helper. WinRust's `rs-launcher` starts it on future logins.
+The [ZIP](https://github.com/mirsup/WinRust-Native-Clipboard/releases/latest) remains available for a standard-user installation without downloads or elevation. Use `./install.ps1` and `./uninstall.ps1` from the extracted ZIP as a normal user. This method may not work over elevated windows. It uses `mod/native-win-v.txt`, not the online release asset.
 
-**Manual installation:** copy the EXE and mod to those two locations, then run the EXE once. Create the directories if needed. The `.txt` file by itself does not contain, download or compile the executable. `-CompanionOnly` installs only the EXE if you manage the mod separately. `-NoStart` skips the first launch.
+Build the listener with `CC=gcc bash ./build.sh` (MSYS2 UCRT64). In Windows PowerShell run `./scripts/package.ps1`, `./scripts/test.ps1`, `./scripts/store-mod.ps1` and `./scripts/test-store.ps1`. [Actions](https://github.com/mirsup/WinRust-Native-Clipboard/actions) generates the final `.txt` and hashes from each tagged build. `store/native-win-v.txt` on main mirrors the published release. CI simulates user interaction and task launch; it does not automate UAC approval.
 
-**Remove or upgrade:** run `./uninstall.ps1` from the same extracted ZIP before installing another version. Use `-CompanionOnly` again if appropriate. Removing just the mod stops future autostart, not a running helper. The scripts refuse to replace or delete different files. WinRust itself is not patched.
+</details>
 
-### Optional: Win + V over elevated windows (offline ZIP, v1.1.0+)
-
-If Win + V works in ordinary apps but opens the wrong panel over an elevated app or WinRust Start, Windows integrity levels may be the reason. This setup worked on Windows 11 with WinRust 0.8.4. It cannot guarantee local shortcuts while a remote client captures input.
-
-1. Remove the previous startup mod and exit the helper. Do **not** combine the two modes. Verify the release ZIP and review `elevated.ps1` before proceeding. The helper is unsigned; this option gives the keyboard listener administrator rights.
-2. In the extracted folder, open **64-bit Windows PowerShell 5.1 as administrator**, using your own account. Run `./elevated.ps1 -Sha256 EXE_HASH` with the 64 hex characters for **NativeWinV.exe**, not the ZIP, from the same release's `SHA256SUMS.txt`. Add `-WhatIf` to preview.
-3. The installer copies verified bytes to a protected per-account folder in Program Files and creates one visible, interactive sign-in task at highest user privileges (not SYSTEM). No downloads or stored password. It starts immediately.
-4. To remove this mode, run `./elevated.ps1 -Remove` from the same elevated shell. Then reinstall the regular mod if desired. The online mod is a separate, standard-user option pinned to v1.0.0.
-
-## Build and verify
-
-With MinGW-w64, run `CC=gcc bash ./build.sh` in MSYS2 UCRT64 or `sh ./build.sh` on Linux with `x86_64-w64-mingw32-gcc`. The result is `build/NativeWinV.exe`. On Windows run `./scripts/package.ps1` then `./scripts/test.ps1` to test the ZIP in a temporary profile without launching the helper. [Actions](https://github.com/mirsup/WinRust-Native-Clipboard/actions) builds on pushes to `main` and on PRs. A `v*` tag publishes the ZIP, EXE and SHA-256 checksums. CI does not test an interactive WinRust session.
-
-Independent companion for [WinRust](https://github.com/Lemxy/WinRust), not an official component. [MIT](LICENSE). Other companions: [Native Snipping Tool](https://github.com/mirsup/WinRust-Native-Snipping-Tool) · [PWA Icons](https://github.com/mirsup/WinRust-PWA-Icons).
+[MIT](LICENSE) · [Native Snipping Tool](https://github.com/mirsup/WinRust-Native-Snipping-Tool) · [PWA Icons](https://github.com/mirsup/WinRust-PWA-Icons)
