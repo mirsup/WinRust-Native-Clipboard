@@ -34,6 +34,15 @@ The [PowerShell command](store/bootstrap.ps1) asks before downloading the unsign
 
 **Remove or upgrade:** run `./uninstall.ps1` from the same extracted ZIP before installing another version. Use `-CompanionOnly` again if appropriate. Removing just the mod stops future autostart, not a running helper. The scripts refuse to replace or delete different files. WinRust itself is not patched.
 
+### Optional: Win + V over elevated windows (offline ZIP, v1.1.0+)
+
+If Win + V works in ordinary apps but opens the wrong panel over an elevated app or WinRust Start, Windows integrity levels may be the reason. This setup worked on Windows 11 with WinRust 0.8.4. It cannot guarantee local shortcuts while a remote client captures input.
+
+1. Remove the previous startup mod and exit the helper. Do **not** combine the two modes. Verify the release ZIP and review `elevated.ps1` before proceeding. The helper is unsigned; this option gives the keyboard listener administrator rights.
+2. In the extracted folder, open **64-bit Windows PowerShell 5.1 as administrator**, using your own account. Run `./elevated.ps1 -Sha256 EXE_HASH` with the 64 hex characters for **NativeWinV.exe**, not the ZIP, from the same release's `SHA256SUMS.txt`. Add `-WhatIf` to preview.
+3. The installer copies verified bytes to a protected per-account folder in Program Files and creates one visible, interactive sign-in task at highest user privileges (not SYSTEM). No downloads or stored password. It starts immediately.
+4. To remove this mode, run `./elevated.ps1 -Remove` from the same elevated shell. Then reinstall the regular mod if desired. The online mod is a separate, standard-user option pinned to v1.0.0.
+
 ## Build and verify
 
 With MinGW-w64, run `CC=gcc bash ./build.sh` in MSYS2 UCRT64 or `sh ./build.sh` on Linux with `x86_64-w64-mingw32-gcc`. The result is `build/NativeWinV.exe`. On Windows run `./scripts/package.ps1` then `./scripts/test.ps1` to test the ZIP in a temporary profile without launching the helper. [Actions](https://github.com/mirsup/WinRust-Native-Clipboard/actions) builds on pushes to `main` and on PRs. A `v*` tag publishes the ZIP, EXE and SHA-256 checksums. CI does not test an interactive WinRust session.
